@@ -39,3 +39,7 @@ Added ARM-oriented Dockerfiles, local Compose profiles, Prometheus and Grafana c
 Docker Desktop stopped with an ENOSPC error writing its VM log after the model and dependency downloads. Stopped the task's Ollama process and removed the task-created model cache, virtual environment and build-tool caches. This restored 2.6 GiB free at the time of cleanup. Keep the source and lockfiles. Recreate the virtual environment with the README commands after freeing more space. No paid APIs were used and no AWS resources or external publication were created. The AWS estimate is documented separately. The local project has a Git repository, with no remote or commits created.
 
 Docker Desktop recovery check: the CLI restart stalled, the status check timed out, and docker info returned EOF. Docker remains unavailable. No Docker reset or prune was run.
+
+## GitHub AI reviewer
+
+Added an opt-in push workflow that reviews the pushed Git range using the Codex GitHub Action and publishes Markdown in the run summary. It requires an explicitly enabled repository variable and an Actions API key secret. The workflow has read-only repository permissions. It has not run on GitHub because this local checkout has no remote or configured review secret.

@@ -65,6 +65,21 @@ The synthetic dataset covers direct answers, multi-section reasoning, missing in
 
 Run `make check` and `make test`. To include the database workflow test, point `RAG_DATABASE_URL` at a dedicated migrated database and set `RAG_TEST_DATABASE=1`. See [implementation progress](PROGRESS.md) for measured results and environment limits.
 
+## AI code review on GitHub
+
+The **AI code review** workflow evaluates pushes to every branch and puts the
+findings in the workflow run summary under **Actions**. For a newly created
+branch, the review compares the initial snapshot against an empty tree. Existing
+branches are reviewed against their previous tip. Findings are advisory.
+
+To enable it in `ask-me-something`, open **Settings → Secrets and variables →
+Actions**. Add a repository secret named `OPENAI_API_KEY` and a repository variable
+named `AI_CODE_REVIEW_ENABLED` with the value `true`. Enable these only if you
+authorize sending your code to OpenAI and accept API usage charges. Keep the
+key in GitHub Secrets. Give push access only to collaborators you trust with
+the repository's workflows and secrets. Push a commit and open the new
+**AI code review** run to read its summary.
+
 ## Deploy and operate
 
 - `docker compose --profile full up --build` starts the full application. Ollama is expected at `host.docker.internal:11434` on macOS. Keep native Ollama bound locally and use the lightweight profile if the host bridge is unavailable.
