@@ -1,0 +1,101 @@
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  image: rag-knowledge-platform-backend:local
+  environment:
+    RAG_DATABASE_URL: postgresql+psycopg://rag:${POSTGRES_PASSWORD:-REPLACE_ME}@db:5432/rag
+    RAG_JWT_SECRET: ${RAG_JWT_SECRET:-}
+    RAG_OLLAMA_URL: ${RAG_CONTAINER_OLLAMA_URL:-http://host.docker.internal:11434}
+    RAG_OLLAMA_MODEL: ${RAG_OLLAMA_MODEL:-qwen2.5:1.5b}
+    RAG_RERANKER_MODEL: ${RAG_RERANKER_MODEL:-}
+    RAG_ALLOW_REGISTRATION: ${RAG_ALLOW_REGISTRATION:-true}
+    HF_HUB_DISABLE_TELEMETRY: "1"
+    RAG_WORKER_METRICS_PORT: "9101"
+    RAG_WORKER_METRICS_HOST: "0.0.0.0"
+  mem_limit: 1800m
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.1-pg16
+    profiles: [lightweight, full, monitoring]
+    environment:
+      POSTGRES_DB: rag
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-REPLACE_ME}
+    ports: ["127.0.0.1:${RAG_DB_PORT:-5432}:5432"]
+    volumes: [db-data:/var/lib/postgresql/data]
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=30"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    mem_limit: 512m
+  migrate:
+    <<: *backend
+    profiles: [full, monitoring]
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    <<: *backend
+    profiles: [full, monitoring]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: [model-cache:/home/app/.cache/huggingface]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8000/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  worker:
+    <<: *backend
+    profiles: [full, monitoring]
+    command: ["python", "-m", "backend.app.worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes: [model-cache:/home/app/.cache/huggingface]
+  ui:
+    profiles: [full, monitoring]
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    environment:
+      RAG_API_URL: http://api:8000
+    ports: ["127.0.0.1:8501:8501"]
+    depends_on:
+      api:
+        condition: service_healthy
+    mem_limit: 512m
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.5.0
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    mem_limit: 256m
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-REPLACE_ME}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana-datasource.yml:/etc/grafana/provisioning/datasources/rag.yml:ro
+      - ./monitoring/grafana-dashboard.yml:/etc/grafana/provisioning/dashboards/rag.yml:ro
+      - ./monitoring/dashboard.json:/var/lib/grafana/dashboards/rag.json:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:3000:3000"]
+    mem_limit: 256m
+
+volumes:
+  db-data:
+  model-cache:
+  prometheus-data:
+  grafana-data:

@@ -1,0 +1,52 @@
+name: Verify
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.1-pg16
+        env:
+          POSTGRES_PASSWORD: ci-only-database
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      RAG_DATABASE_URL: postgresql+psycopg://postgres:ci-only-database@localhost:5432/postgres
+      RAG_TEST_DATABASE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.15"
+      - run: uv sync --locked
+      - run: make check
+      - run: uv run --no-sync alembic upgrade head
+      - run: make test
+      - run: uv export --locked --no-dev --no-emit-project --extra models --extra ui -o /tmp/rag-requirements.txt
+      - run: uv run --no-sync pip-audit -r /tmp/rag-requirements.txt --no-deps --disable-pip
+      - run: uvx bandit -r backend frontend
+  containers:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        component: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile monitoring config -q
+      - run: docker build -f ${{ matrix.component }}/Dockerfile -t rag-${{ matrix.component }}:ci .
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infrastructure/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check
+      - run: terraform init -backend=false
+      - run: terraform validate
